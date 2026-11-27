@@ -88,9 +88,13 @@ bool RegulatedNavigator::executionReady(const bool lattice) const
 }
 
 // 固定路径接收时保留底盘新鲜停稳及旧请求收口检查，将收尾后的新反馈／静默窗口留到排队启动阶段；Lattice 准入保持。
+// 充电任务占用车辆期间（含等待二维码）同样拒绝导航 Goal，与 handleChargingGoal 的
+// task_／pending 检查互为镜像，保证两条上层业务不并发驱动同一底盘。
 bool RegulatedNavigator::admitUnified(const bool lattice, std::string * reason)
 {
   const auto deny = [reason](const char * message)
+  if (!active_ || pending_fixed_ || pending_pose_ || task_.state == NavigationState::CANCELING ||
+      chargingTaskActive() || !executionReady(lattice) || !chassis_control_subscriber_->canStartNavigation())
   {
     if (reason)
     {
@@ -201,6 +205,12 @@ bool RegulatedNavigator::monitorUnified()
       return true;
     }
     return false;
+  }
+  // 充电跟随同样受固定通道生命周期守护：执行节点掉活即内部取消充电，不等 FollowPath 超时。
+  if (chargingFollowActive() && !executionReady(false))
+  {
+    cancelChargingTask("充电固定执行通道生命周期失效");
+    return true;
   }
   if (!pending_pose_ && !pending_fixed_)
   {
