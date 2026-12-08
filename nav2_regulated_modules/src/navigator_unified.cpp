@@ -92,9 +92,8 @@ bool RegulatedNavigator::executionReady(const bool lattice) const
 // task_／pending 检查互为镜像，保证两条上层业务不并发驱动同一底盘。
 bool RegulatedNavigator::admitUnified(const bool lattice, std::string * reason)
 {
+  // 拒绝工具：逐条准入分支失败时写入 reason 并拒绝；条件不满足的分支不会调用到这里。
   const auto deny = [reason](const char * message)
-  if (!active_ || pending_fixed_ || pending_pose_ || task_.state == NavigationState::CANCELING ||
-      chargingTaskActive() || !executionReady(lattice) || !chassis_control_subscriber_->canStartNavigation())
   {
     if (reason)
     {
@@ -109,6 +108,10 @@ bool RegulatedNavigator::admitUnified(const bool lattice, std::string * reason)
   if (pending_fixed_ || pending_pose_ || task_.state == NavigationState::CANCELING)
   {
     return deny("HANDOVER_PENDING：已有排队 Goal 或旧任务正在取消交接");
+  }
+  if (chargingTaskActive())
+  {
+    return deny("CHARGING_ACTIVE：充电任务占用车辆（含等待二维码阶段）");
   }
   if (!executionReady(lattice))
   {
